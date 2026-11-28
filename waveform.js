@@ -9,8 +9,8 @@ class LocalWaveform {
   }
   reset() {
     this.generation++; this.bins.fill(0); this.known.fill(0); this.complete = false;
-    if (this.decodeContext) { this.decodeContext.close().catch(() => {}); this.decodeContext = null; }
-    if (this.context?.state === 'running') this.context.suspend().catch(() => {});
+    if (this.decodeContext) { this.decodeContext.close().catch(() => { }); this.decodeContext = null; }
+    if (this.context?.state === 'running') this.context.suspend().catch(() => { });
   }
   async load(file, duration) {
     const token = this.generation;
@@ -42,7 +42,7 @@ class LocalWaveform {
     } catch {
       if (token === this.generation) this.onStatus('Waveform builds during playback · container decode unavailable');
     } finally {
-      if (context && context.state !== 'closed') await context.close().catch(() => {});
+      if (context && context.state !== 'closed') await context.close().catch(() => { });
       if (this.decodeContext === context) this.decodeContext = null;
     }
   }
@@ -70,6 +70,6 @@ class LocalWaveform {
   }
   dispose() {
     this.reset(); this.source?.disconnect(); this.analyser?.disconnect();
-    this.context?.close().catch(() => {}); this.context = null;
+    this.context?.close().catch(() => { }); this.context = null;
   }
 }

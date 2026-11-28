@@ -31,6 +31,7 @@ function controls(cuts, mode = 'original') {
     safely(fn){try{return fn()}catch(e){state.errors.push(e.message);return false}},
     button(text,action){const b=new Element('button');b.textContent=text;b.addEventListener('click',()=>box.safely(action));return b},
     applyCuts(candidate,cut){ project.cuts=C.sorted(candidate,project.durationUs);box.selected=project.cuts.findIndex(c=>c.startUs===cut.startUs&&c.endUs===cut.endUs);state.saves++;box.renderCuts();return true },
+    stopIndividual(){},render(){box.renderCuts()},
     seek(us){state.seeks.push(us)},play(){state.plays.push(state.mode)},notice(text){state.errors.push(text)},
   };
   vm.createContext(box);vm.runInContext(editSource+'\n'+renderSource+'\nrenderCuts();',box);
@@ -85,4 +86,19 @@ test('display formatting and unchanged input retain hidden microsecond precision
   const c=controls([{startUs:2800417,endUs:7000123}]);
   c.inputs()[0].handlers.change();assert.equal(c.project.cuts[0].startUs,2800417);assert.equal(c.state.saves,0);
   c.arrows('startUs','up').handlers.click();assert.equal(c.project.cuts[0].startUs,2900417);assert.equal(c.inputs()[0].value,'00:00:02:900');
+});
+
+test('cut play buttons start one second before their cut in the selected mode',()=>{
+  for (const mode of ['original','edited']) {
+    const c=controls([{startUs:200000,endUs:800000},{startUs:2800417,endUs:7000123}],mode);
+    for (const [index, expected] of [[0,0],[1,1800417]]) {
+      const play=c.host.children[index].children[0].children[1];
+      assert.equal(play.attributes['aria-label'],`Play from one second before Cut ${index+1}`);
+      play.handlers.click();
+      assert.equal(c.state.seeks.at(-1),expected);
+      assert.equal(c.state.plays.at(-1),mode);
+    }
+    assert.equal(c.state.saves,0);
+    assert.deepEqual(c.state.errors,[]);
+  }
 });

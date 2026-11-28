@@ -57,8 +57,10 @@ const CutCore = (() => {
   }
   function exportData(project, now = new Date().toISOString()) {
     const s = source(project);
-    return { schemaVersion: 1, operation: 'remove', timeUnit: 'microseconds', source: s,
-      cuts: sorted(project.cuts, s.durationUs), exportedAt: now };
+    return {
+      schemaVersion: 1, operation: 'remove', timeUnit: 'microseconds', source: s,
+      cuts: sorted(project.cuts, s.durationUs), exportedAt: now
+    };
   }
   function importData(data) {
     if (!data || data.schemaVersion !== 1 || data.operation !== 'remove' || data.timeUnit !== 'microseconds') throw new Error('Unsupported cut-list schema, operation or timestamp units.');

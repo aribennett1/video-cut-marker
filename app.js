@@ -44,7 +44,7 @@ function button(text, action, className = '') {
 }
 function renderProjects() {
   const host = $('projects'); host.replaceChildren();
-  const entries = Object.entries(projects).sort((a,b) => Date.parse(b[1].updatedAt) - Date.parse(a[1].updatedAt));
+  const entries = Object.entries(projects).sort((a, b) => Date.parse(b[1].updatedAt) - Date.parse(a[1].updatedAt));
   if (!entries.length) { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'Your recent videos will appear here. Reopen the same file to restore your marks.'; host.append(p); }
   for (const [key, p] of entries) {
     const row = document.createElement('div'); row.className = 'project';
@@ -83,15 +83,17 @@ async function openFile(file) {
       else { C.sorted(restored.cuts, durationUs); if (restored.pendingUs > durationUs) throw new Error('The saved pending cut is beyond this video.'); }
     }
     if (!restored) {
-      const collisions = Object.values(projects).filter(p => p.fileName === file.name && C.identity({name:p.fileName,size:p.fileSizeBytes,lastModified:p.fileLastModified}) !== key);
+      const collisions = Object.values(projects).filter(p => p.fileName === file.name && C.identity({ name: p.fileName, size: p.fileSizeBytes, lastModified: p.fileLastModified }) !== key);
       if (collisions.length) {
-        const candidate = collisions.sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+        const candidate = collisions.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
         if (confirm(`A saved project named “${file.name}” has different file metadata. Restore its ${candidate.cuts.length} cuts to this file? Cancel starts a separate project.`)) { C.sorted(candidate.cuts, durationUs); if (candidate.pendingUs > durationUs) throw new Error('The saved pending cut is beyond this video.'); restored = candidate; }
       }
     }
-    project = { schemaVersion: 1, fileName: file.name, fileSizeBytes: file.size, fileLastModified: file.lastModified, durationUs,
+    project = {
+      schemaVersion: 1, fileName: file.name, fileSizeBytes: file.size, fileLastModified: file.lastModified, durationUs,
       cuts: restored ? structuredClone(restored.cuts) : [], pendingUs: restored?.pendingUs ?? null,
-      positionUs: Math.min(restored?.positionUs ?? 0, durationUs), updatedAt: new Date().toISOString() };
+      positionUs: Math.min(restored?.positionUs ?? 0, durationUs), updatedAt: new Date().toISOString()
+    };
     projectKey = key; $('filename').textContent = file.name; $('workspace').hidden = false; $('welcome').hidden = true;
     $('mode').value = 'original'; $('zoom').value = '1'; $('timeline').style.width = '100%';
     seek(project.positionUs); render(); persist();
@@ -127,7 +129,7 @@ function cancelCut() { if (!project || project.pendingUs === null) return; proje
 function editBoundary(index, boundary, value) {
   const cut = { ...project.cuts[index], [boundary]: value };
   C.range(cut, project.durationUs);
-  return applyCuts(project.cuts.map((c,i) => i === index ? cut : c), cut);
+  return applyCuts(project.cuts.map((c, i) => i === index ? cut : c), cut);
 }
 function render() {
   if (!project) return;
@@ -146,7 +148,14 @@ function renderCuts() {
   project.cuts.forEach((cut, index) => {
     const card = document.createElement('article'); card.className = `cut${selected === index ? ' active' : ''}`;
     const heading = document.createElement('div'); heading.className = 'cut-heading';
-    heading.append(button(`Cut ${index + 1}`, () => { selected = index; render(); }), button('Delete', () => { project.cuts.splice(index, 1); selected = -1; stopIndividual(); render(); persist(); notice('Cut deleted.'); }));
+    const playCut = button('▶', () => {
+      stopIndividual(); selected = index;
+      seek(Math.max(0, cut.startUs - 1000000)); render(); play();
+    });
+    playCut.className = 'cut-play';
+    playCut.setAttribute('aria-label', `Play from one second before Cut ${index + 1}`);
+    playCut.title = 'Play from one second before this cut using the selected playback mode';
+    heading.append(button(`Cut ${index + 1}`, () => { selected = index; render(); }), playCut, button('Delete', () => { project.cuts.splice(index, 1); selected = -1; stopIndividual(); render(); persist(); notice('Cut deleted.'); }));
     const times = document.createElement('div'); times.className = 'cut-times';
     for (const [boundary, label] of [['startUs', 'Start'], ['endUs', 'End']]) {
       const field = document.createElement('label'); field.className = 'cut-time-field';
@@ -201,8 +210,8 @@ function renderRegions() {
     region.title = `Cut ${index + 1}: ${C.format(cut.startUs)} to ${C.format(cut.endUs)}`;
     const label = document.createElement('span'); label.className = 'region-label'; label.textContent = `Cut ${index + 1}`; region.append(label);
     region.addEventListener('click', event => { event.stopPropagation(); selected = index; render(); });
-    if (selected === index) for (const [boundary, className] of [['startUs','start'], ['endUs','end']]) {
-      const handle = button('', () => {}); handle.className = `handle ${className}`; handle.setAttribute('aria-label', `Drag cut ${index + 1} ${className}; use the timestamp fields for keyboard controls`);
+    if (selected === index) for (const [boundary, className] of [['startUs', 'start'], ['endUs', 'end']]) {
+      const handle = button('', () => { }); handle.className = `handle ${className}`; handle.setAttribute('aria-label', `Drag cut ${index + 1} ${className}; use the timestamp fields for keyboard controls`);
       handle.addEventListener('pointerdown', event => {
         event.preventDefault(); event.stopPropagation();
         dragging = { index, boundary, value: cut[boundary], handle }; handle.setPointerCapture(event.pointerId);
@@ -211,7 +220,7 @@ function renderRegions() {
         if (!dragging || dragging.handle !== handle) return;
         const rect = $('timeline').getBoundingClientRect(); dragging.value = Math.round(Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * project.durationUs);
         const start = boundary === 'startUs' ? dragging.value : cut.startUs; const end = boundary === 'endUs' ? dragging.value : cut.endUs;
-        region.style.left = `${Math.min(start,end) / project.durationUs * 100}%`; region.style.width = `${Math.abs(end-start) / project.durationUs * 100}%`;
+        region.style.left = `${Math.min(start, end) / project.durationUs * 100}%`; region.style.width = `${Math.abs(end - start) / project.durationUs * 100}%`;
         region.title = `${C.format(start)} – ${C.format(end)}`;
       });
       handle.addEventListener('pointerup', event => {
@@ -230,7 +239,7 @@ function renderRegions() {
 }
 function updatePending() {
   const region = $('pending-region'); if (!region || !project) return;
-  const p = position(); region.style.left = `${Math.min(project.pendingUs,p) / project.durationUs * 100}%`; region.style.width = `${Math.abs(p - project.pendingUs) / project.durationUs * 100}%`;
+  const p = position(); region.style.left = `${Math.min(project.pendingUs, p) / project.durationUs * 100}%`; region.style.width = `${Math.abs(p - project.pendingUs) / project.durationUs * 100}%`;
 }
 function drawWaveform() {
   if (!project) return;
@@ -239,29 +248,29 @@ function drawWaveform() {
   const width = scroll.clientWidth; if (!width) return;
   const dpr = Math.min(devicePixelRatio || 1, 2), height = 108;
   canvas.style.width = `${width}px`; canvas.style.left = `${scroll.scrollLeft}px`;
-  if (canvas.width !== Math.round(width*dpr) || canvas.height !== height*dpr) { canvas.width = Math.round(width*dpr); canvas.height = height*dpr; }
-  const ctx = canvas.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,width,height);
+  if (canvas.width !== Math.round(width * dpr) || canvas.height !== height * dpr) { canvas.width = Math.round(width * dpr); canvas.height = height * dpr; }
+  const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#a6ed91';
   const fullWidth = $('timeline').clientWidth;
   for (let x = 0; x < width; x += 2) {
     const index = Math.min(4095, Math.floor((x + scroll.scrollLeft) / fullWidth * 4096));
-    const h = wave.known[index] ? Math.max(1,Math.min(48,wave.bins[index]*48*7)) : 1;
-    ctx.globalAlpha = wave.known[index] ? .85 : .3; ctx.fillRect(x,54-h,1.5,h*2);
+    const h = wave.known[index] ? Math.max(1, Math.min(48, wave.bins[index] * 48 * 7)) : 1;
+    ctx.globalAlpha = wave.known[index] ? .85 : .3; ctx.fillRect(x, 54 - h, 1.5, h * 2);
   }
   ctx.globalAlpha = 1;
   const ruler = $('ruler'); ruler.replaceChildren();
   const startUs = scroll.scrollLeft / fullWidth * project.durationUs; const spanUs = width / fullWidth * project.durationUs;
-  const step = [100000,500000,1000000,5000000,10000000,30000000,60000000,300000000,600000000,1800000000,3600000000].find(v => spanUs/v <= width/110) || 7200000000;
-  for (let us = Math.ceil(startUs/step)*step; us < Math.min(project.durationUs,startUs+spanUs); us += step) {
-    const tick = document.createElement('span'); tick.style.left = `${us/project.durationUs*100}%`; tick.textContent = C.format(us); ruler.append(tick);
+  const step = [100000, 500000, 1000000, 5000000, 10000000, 30000000, 60000000, 300000000, 600000000, 1800000000, 3600000000].find(v => spanUs / v <= width / 110) || 7200000000;
+  for (let us = Math.ceil(startUs / step) * step; us < Math.min(project.durationUs, startUs + spanUs); us += step) {
+    const tick = document.createElement('span'); tick.style.left = `${us / project.durationUs * 100}%`; tick.textContent = C.format(us); ruler.append(tick);
   }
 }
 function updatePosition() {
   if (!project) return;
-  const p = position(); $('clock').textContent = C.format(p); $('playhead').style.left = `${p/project.durationUs*100}%`; updatePending();
+  const p = position(); $('clock').textContent = C.format(p); $('playhead').style.left = `${p / project.durationUs * 100}%`; updatePending();
   if ($('follow').checked && !video.paused && !dragging) {
-    const scroll = $('timeline-scroll'); const x = p/project.durationUs * $('timeline').clientWidth;
-    if (x > scroll.scrollLeft+scroll.clientWidth-25 || x < scroll.scrollLeft) { scroll.scrollLeft = Math.max(0,x-scroll.clientWidth*.25); }
+    const scroll = $('timeline-scroll'); const x = p / project.durationUs * $('timeline').clientWidth;
+    if (x > scroll.scrollLeft + scroll.clientWidth - 25 || x < scroll.scrollLeft) { scroll.scrollLeft = Math.max(0, x - scroll.clientWidth * .25); }
   }
 }
 function enforcePreview() {
@@ -290,19 +299,19 @@ async function play() {
 function togglePlay() { if (video.paused) play(); else video.pause(); }
 function previewCut(index) {
   stopIndividual(); const cut = project.cuts[index]; selected = index;
-  previewModeBefore = $('mode').value; preview = { stopUs: Math.min(project.durationUs,cut.endUs+3000000) };
-  $('mode').value = 'edited'; seek(Math.max(0,cut.startUs-3000000)); render(); play();
-  notice(`Previewing transition around Cut ${index+1}.`);
+  previewModeBefore = $('mode').value; preview = { stopUs: Math.min(project.durationUs, cut.endUs + 3000000) };
+  $('mode').value = 'edited'; seek(Math.max(0, cut.startUs - 3000000)); render(); play();
+  notice(`Previewing transition around Cut ${index + 1}.`);
 }
-$('file').addEventListener('change', () => { const file = $('file').files[0]; $('file').value = ''; openFile(file).catch(e => notice(e.message,true)); });
+$('file').addEventListener('change', () => { const file = $('file').files[0]; $('file').value = ''; openFile(file).catch(e => notice(e.message, true)); });
 $('mark').addEventListener('click', () => safely(mark)); $('cancel').addEventListener('click', cancelCut);
 $('play').addEventListener('click', togglePlay);
-for (const [id, amount] of [['back',-5000000],['forward',5000000],['fine-back',-10000],['fine-forward',10000]]) $(id).addEventListener('click', () => { stopIndividual(); seek(position()+amount); });
+for (const [id, amount] of [['back', -5000000], ['forward', 5000000], ['fine-back', -10000], ['fine-forward', 10000]]) $(id).addEventListener('click', () => { stopIndividual(); seek(position() + amount); });
 $('speed').addEventListener('change', () => { video.playbackRate = Number($('speed').value); });
 $('mode').addEventListener('change', () => { preview = null; enforcePreview(); });
-$('zoom').addEventListener('input', () => { $('timeline').style.width = `${Number($('zoom').value)*100}%`; drawWaveform(); updatePosition(); });
+$('zoom').addEventListener('input', () => { $('timeline').style.width = `${Number($('zoom').value) * 100}%`; drawWaveform(); updatePosition(); });
 $('timeline-scroll').addEventListener('scroll', drawWaveform, { passive: true });
-$('waveform').addEventListener('click', event => { if (!project) return; stopIndividual(); const rect = $('timeline').getBoundingClientRect(); seek((event.clientX-rect.left)/rect.width * project.durationUs); });
+$('waveform').addEventListener('click', event => { if (!project) return; stopIndividual(); const rect = $('timeline').getBoundingClientRect(); seek((event.clientX - rect.left) / rect.width * project.durationUs); });
 window.addEventListener('resize', drawWaveform);
 video.addEventListener('play', () => { $('play').textContent = 'Pause'; wave.startLive(); });
 video.addEventListener('pause', () => { $('play').textContent = 'Play'; persist(); });
@@ -315,8 +324,8 @@ if ('requestVideoFrameCallback' in video) {
   video.requestVideoFrameCallback(frame);
 }
 function tick(now) {
-  if (project && now-lastPaint>50) { lastPaint = now; updatePosition(); enforcePreview(); }
-  if (project && !video.paused && now-lastSample>100) { lastSample=now; wave.sample(); if (!wave.complete) drawWaveform(); }
+  if (project && now - lastPaint > 50) { lastPaint = now; updatePosition(); enforcePreview(); }
+  if (project && !video.paused && now - lastSample > 100) { lastSample = now; wave.sample(); if (!wave.complete) drawWaveform(); }
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
@@ -327,27 +336,27 @@ document.addEventListener('keydown', event => {
   if (event.code === 'Space') { event.preventDefault(); togglePlay(); }
   else if (event.key.toLowerCase() === 'c') { event.preventDefault(); safely(mark); }
   else if (event.key === 'Escape') { event.preventDefault(); cancelCut(); }
-  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); stopIndividual(); seek(position()+(event.key==='ArrowLeft'?-1:1)*(event.shiftKey?10000:5000000)); }
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); stopIndividual(); seek(position() + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 10000 : 5000000)); }
 });
 $('export').addEventListener('click', () => safely(() => {
   if (!project) return;
-  const data = C.exportData(project); const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'], {type:'application/json'}));
-  const link = document.createElement('a'); link.href=url; link.download=project.fileName.replace(/\.[^.]+$/, '')+'.cuts.json'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
-  notice(`Exported ${data.cuts.length} completed cuts.${project.pendingUs!==null?' The pending cut was excluded.':''}`);
+  const data = C.exportData(project); const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + '\n'], { type: 'application/json' }));
+  const link = document.createElement('a'); link.href = url; link.download = project.fileName.replace(/\.[^.]+$/, '') + '.cuts.json'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  notice(`Exported ${data.cuts.length} completed cuts.${project.pendingUs !== null ? ' The pending cut was excluded.' : ''}`);
 }));
 $('import').addEventListener('change', async () => {
-  const file = $('import').files[0]; $('import').value=''; if (!file || !project) return;
+  const file = $('import').files[0]; $('import').value = ''; if (!file || !project) return;
   const key = projectKey;
   try {
-    if (file.size > 5*1024*1024) throw new Error('This cut list is too large (limit: 5 MiB).');
+    if (file.size > 5 * 1024 * 1024) throw new Error('This cut list is too large (limit: 5 MiB).');
     const data = C.importData(JSON.parse(await file.text()));
     if (key !== projectKey) throw new Error('The video changed during import. Select the JSON again.');
     C.sorted(data.cuts, project.durationUs);
-    if (data.fileName!==project.fileName || data.fileSizeBytes!==project.fileSizeBytes || data.durationUs!==project.durationUs) {
+    if (data.fileName !== project.fileName || data.fileSizeBytes !== project.fileSizeBytes || data.durationUs !== project.durationUs) {
       if (!confirm('This cut list identifies a different source video. Import its timestamps into the current video anyway?')) return;
     }
-    if ((project.cuts.length || project.pendingUs!==null) && !confirm('Replace the current cut list and pending cut with the imported cuts?')) return;
-    project.cuts = data.cuts; project.pendingUs=null; selected=-1; stopIndividual(); render(); persist(); notice(`Imported ${data.cuts.length} validated cuts.`);
-  } catch (e) { notice(`Import failed: ${e.message}`,true); }
+    if ((project.cuts.length || project.pendingUs !== null) && !confirm('Replace the current cut list and pending cut with the imported cuts?')) return;
+    project.cuts = data.cuts; project.pendingUs = null; selected = -1; stopIndividual(); render(); persist(); notice(`Imported ${data.cuts.length} validated cuts.`);
+  } catch (e) { notice(`Import failed: ${e.message}`, true); }
 });
 renderProjects();
