@@ -48,6 +48,45 @@ def prompt_path(label):
         print('File not found. Please try again.')
 
 
+def prompt_crossfade():
+    while True:
+        answer = input('CrossFade (y/n): ').strip().lower()
+        if answer in ('y', 'n'):
+            return answer == 'y'
+        print('Please enter y or n.')
+
+
+def crossfade_join(tmp, keep, audio, encoder, fps, final):
+    # Use actual encoded video durations to align transitions to frames.
+    durations = []
+    cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_complex_threads', '1']
+    for i in range(len(keep)):
+        path = str(tmp / f'{i:04d}.mp4')
+        cmd += ['-i', path]
+        info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_streams', '-of', 'json', path]))['streams'][0]
+        durations.append(float(info['duration']))
+    filters = []
+    for i, duration in enumerate(durations):
+        filters.append(f'[{i}:v:0]fps={fps},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[v{i}]')
+        if audio:
+            filters.append(f'[{i}:a:0]aresample=48000,apad,atrim=duration={duration:.6f},asetpts=PTS-STARTPTS[a{i}]')
+    v, a = 'v0', 'a0'
+    elapsed = durations[0]
+    for i in range(1, len(keep)):
+        fade = min(0.5, durations[i-1]/2, durations[i]/2)
+        offset = elapsed - fade
+        filters.append(f'[{v}][v{i}]xfade=transition=fade:duration={fade:.6f}:offset={offset:.6f}[vx{i}]')
+        v = f'vx{i}'
+        if audio:
+            filters.append(f'[{a}][a{i}]acrossfade=d={fade:.6f}:c1=tri:c2=tri[ax{i}]')
+            a = f'ax{i}'
+        elapsed += durations[i] - fade
+    cmd += ['-filter_complex', ';'.join(filters), '-map', f'[{v}]']
+    if audio:
+        cmd += ['-map', f'[{a}]', '-c:a', 'aac', '-b:a', '192k']
+    subprocess.run(cmd + encoder + ['-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(final)], check=True)
+
+
 def main():
     p = argparse.ArgumentParser(description='Remove JSON cut ranges from a video.')
     p.add_argument('json', type=Path, nargs='?')
@@ -59,6 +98,7 @@ def main():
     args = p.parse_args()
     args.json = args.json or prompt_path("JSON cuts file")
     args.video = args.video or prompt_path("Source video")
+    crossfade = prompt_crossfade()
     data = json.loads(args.json.read_text())
     duration = data['source']['durationUs']
     keep = kept_ranges(data, duration)
@@ -75,6 +115,9 @@ def main():
         raise ValueError('Video size differs from JSON source; check that you selected the original video')
     total = sum(b-a for a,b in keep)
     print(f'Original: {float(seconds(duration))/60:.2f} min | Removed: {float(seconds(duration-total))/60:.2f} min | Final: {float(seconds(total))/60:.2f} min', flush=True)
+    if crossfade and len(keep) > 1:
+        overlap = sum(min(500_000, (b-a)/2, (d-c)/2) for (a,b),(c,d) in zip(keep, keep[1:]))
+        print(f'Crossfade enabled: estimated final duration {(total-overlap)/60_000_000:.2f} min', flush=True)
     print(f'{len(data["cuts"])} cuts, {len(keep)} retained segments. Output: {output}', flush=True)
     if args.dry_run:
         return
@@ -102,7 +145,14 @@ def main():
         manifest = tmp/'segments.txt'
         manifest.write_text(''.join(f"file '{i:04d}.mp4'\n" for i in range(len(keep))))
         final = tmp/'final.mp4'
-        subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-f','concat','-safe','0','-i',str(manifest),'-c','copy','-movflags','+faststart',str(final)],check=True)
+        if crossfade and len(keep) > 1:
+            video_stream = next(s for s in probe['streams'] if s['codec_type'] == 'video')
+            fps = video_stream.get('avg_frame_rate', '0/0')
+            if fps in ('0/0', '0/1'):
+                fps = video_stream['r_frame_rate']
+            crossfade_join(tmp, keep, audio, encoder, fps, final)
+        else:
+            subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-f','concat','-safe','0','-i',str(manifest),'-c','copy','-movflags','+faststart',str(final)],check=True)
         if output.exists():
             raise ValueError(f'Output already exists: {output}')
         final.rename(output)
