@@ -58,12 +58,44 @@ test('per-video storage restores pending, progress and precision, with name coll
   C.writeProjects(store,{[key]:p,[otherKey]:other}); assert.deepEqual(C.readProjects(store),{[key]:p,[otherKey]:other});
   const next=C.readProjects(store); delete next[key]; C.writeProjects(store,next); assert.deepEqual(C.readProjects(store),{[otherKey]:other});
 });
-test('corrupt or future storage is not silently lost; quota failures propagate', () => {
+test('unreadable project collections remain protected; quota failures propagate', () => {
   const store=storage(); assert.deepEqual(C.readProjects(store),{});
-  for(const raw of ['{','null','[]',JSON.stringify({x:project()}),JSON.stringify({x:{...project(),schemaVersion:2}})]) {
+  for(const raw of ['{','null','[]']) {
     store.setItem(C.STORAGE_KEY,raw); assert.throws(()=>C.readProjects(store)); assert.equal(store.getItem(C.STORAGE_KEY),raw);
   }
   assert.throws(()=>C.writeProjects({setItem:()=>{throw new Error('quota')}},{}),/quota/);
+});
+test('damaged projects are isolated and archived while healthy projects keep saving', () => {
+  for (const bad of [null, {...project(),schemaVersion:2}, {...project(),cuts:[a,a]}, project()]) {
+    const store=storage(), p=project();
+    const key=C.identity({name:p.fileName,size:p.fileSizeBytes,lastModified:p.fileLastModified});
+    const raw=JSON.stringify({[key]:p,broken:bad});
+    store.setItem(C.STORAGE_KEY,raw);
+    const loaded=C.readProjects(store);
+    assert.deepEqual(loaded,{[key]:p});
+    const recoveryKey='video-cut-marker.recovery.v1';
+    assert.deepEqual(JSON.parse(store.getItem(recoveryKey)),[raw]);
+    assert.equal(store.getItem(C.STORAGE_KEY),raw,'reading does not replace the original');
+    C.readProjects(store);
+    assert.deepEqual(JSON.parse(store.getItem(recoveryKey)),[raw],'repeated reads do not duplicate backups');
+    loaded[key].pendingUs=null;
+    C.writeProjects(store,loaded);
+    assert.deepEqual(C.readProjects(store),loaded);
+    assert.deepEqual(JSON.parse(store.getItem(recoveryKey)),[raw],'saving retains damaged data');
+    delete loaded[key];
+    C.writeProjects(store,loaded);
+    assert.deepEqual(C.readProjects(store),{},'deleted healthy projects stay deleted');
+    assert.deepEqual(JSON.parse(store.getItem(recoveryKey)),[raw]);
+  }
+});
+test('failed or unreadable recovery storage never allows damaged data to be discarded', () => {
+  const store=storage(), raw=JSON.stringify({broken:null});
+  store.setItem(C.STORAGE_KEY,raw);
+  assert.throws(()=>C.readProjects({getItem:store.getItem,setItem(){throw new Error('quota')}}),/quota/);
+  assert.equal(store.getItem(C.STORAGE_KEY),raw);
+  store.setItem('video-cut-marker.recovery.v1','{}');
+  assert.throws(()=>C.readProjects(store),/recovery storage/);
+  assert.equal(store.getItem(C.STORAGE_KEY),raw);
 });
 test('restoration rejects invalid pending, position and project boundaries', () => {
   for (const patch of [{pendingUs:durationUs+1},{pendingUs:undefined},{positionUs:durationUs+1},{positionUs:-1},{fileLastModified:-1},{cuts:[a,a]}]) assert.throws(()=>C.validateProject({...project(),...patch}));

@@ -1,6 +1,7 @@
 /* Pure project rules; shared by the browser and Node's built-in tests. */
 const CutCore = (() => {
   const STORAGE_KEY = 'video-cut-marker.projects.v1';
+  const RECOVERY_KEY = 'video-cut-marker.recovery.v1';
   function integer(value, name = 'Timestamp') {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${name} must be a nonnegative integer.`);
     return value;
@@ -83,10 +84,24 @@ const CutCore = (() => {
     const data = JSON.parse(text);
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid project storage.');
     const result = {};
+    let damaged = false;
     for (const [key, p] of Object.entries(data)) {
-      const validated = validateProject(p);
-      if (key !== identity({ name: p.fileName, size: p.fileSizeBytes, lastModified: p.fileLastModified })) throw new Error('Invalid project identity.');
-      Object.defineProperty(result, key, { value: validated, enumerable: true, writable: true, configurable: true });
+      try {
+        const validated = validateProject(p);
+        if (key !== identity({ name: p.fileName, size: p.fileSizeBytes, lastModified: p.fileLastModified })) throw new Error('Invalid project identity.');
+        Object.defineProperty(result, key, { value: validated, enumerable: true, writable: true, configurable: true });
+      } catch { damaged = true; }
+    }
+    if (damaged) {
+      // Preserve the exact original before allowing subsequent saves to omit bad
+      // entries. If archiving fails, leave the existing read-only protection in place.
+      const archived = storage.getItem(RECOVERY_KEY);
+      const snapshots = archived === null ? [] : JSON.parse(archived);
+      if (!Array.isArray(snapshots) || snapshots.some(s => typeof s !== 'string')) throw new Error('Invalid recovery storage.');
+      if (!snapshots.includes(text)) {
+        snapshots.push(text);
+        storage.setItem(RECOVERY_KEY, JSON.stringify(snapshots));
+      }
     }
     return result;
   }
