@@ -11,6 +11,7 @@ versioned per-file projects. Omit playlists, audio-only mode, repeat, FFmpeg WAS
 its vendors, and the cross-origin isolation service worker.
 
 Architecture (implementation sequence):
+
 1. core.js: pure integer-microsecond time, range validation, explicit merging,
    preview decisions, import/export and validated project persistence.
 2. waveform.js: cancellable browser audio analysis and bounded canvas data.

@@ -30,7 +30,20 @@ No dependency installation or build step is required. The npm command also requi
 
 ## Run tests
 
-With Node.js installed:
+With Node.js installed, install development tools (which also enables the pre-commit hook):
+
+```sh
+npm install
+```
+
+The hook formats staged files with Prettier. To format all supported files or check formatting:
+
+```sh
+npm run format
+npm run format:check
+```
+
+Run the tests:
 
 ```sh
 npm test

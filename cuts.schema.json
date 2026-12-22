@@ -24,11 +24,7 @@
     },
     "source": {
       "type": "object",
-      "required": [
-        "fileName",
-        "fileSizeBytes",
-        "durationUs"
-      ],
+      "required": ["fileName", "fileSizeBytes", "durationUs"],
       "properties": {
         "fileName": {
           "type": "string",
@@ -50,10 +46,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "startUs",
-          "endUs"
-        ],
+        "required": ["startUs", "endUs"],
         "properties": {
           "startUs": {
             "type": "integer",
