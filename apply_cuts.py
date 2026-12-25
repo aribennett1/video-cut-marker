@@ -6,6 +6,7 @@ import shutil
 import shlex
 import subprocess
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
 
@@ -56,12 +57,12 @@ def prompt_crossfade():
         print('Please enter y or n.')
 
 
-def crossfade_join(tmp, keep, audio, encoder, fps, final):
+def crossfade_join(paths, audio, encoder, fps, final):
     # Use actual encoded video durations to align transitions to frames.
     durations = []
     cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_complex_threads', '1']
-    for i in range(len(keep)):
-        path = str(tmp / f'{i:04d}.mp4')
+    for path in paths:
+        path = str(path)
         cmd += ['-i', path]
         info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_streams', '-of', 'json', path]))['streams'][0]
         durations.append(float(info['duration']))
@@ -72,8 +73,16 @@ def crossfade_join(tmp, keep, audio, encoder, fps, final):
             filters.append(f'[{i}:a:0]aresample=48000,apad,atrim=duration={duration:.6f},asetpts=PTS-STARTPTS[a{i}]')
     v, a = 'v0', 'a0'
     elapsed = durations[0]
-    for i in range(1, len(keep)):
+    for i in range(1, len(paths)):
         fade = min(0.5, durations[i-1]/2, durations[i]/2)
+        if fade < 1 / float(Fraction(fps)):
+            filters.append(f'[{v}][v{i}]concat=n=2:v=1:a=0[vx{i}]')
+            v = f'vx{i}'
+            if audio:
+                filters.append(f'[{a}][a{i}]concat=n=2:v=0:a=1[ax{i}]')
+                a = f'ax{i}'
+            elapsed += durations[i]
+            continue
         offset = elapsed - fade
         filters.append(f'[{v}][v{i}]xfade=transition=fade:duration={fade:.6f}:offset={offset:.6f}[vx{i}]')
         v = f'vx{i}'
@@ -133,6 +142,7 @@ def main():
     # Encode retained intervals independently with accurate input seeking, then join without re-encoding video.
     with tempfile.TemporaryDirectory(prefix='video-cuts-', dir=output.resolve().parent) as tmp:
         tmp = Path(tmp)
+        paths = []
         for i,(start,end) in enumerate(keep):
             print(f'Segment {i+1}/{len(keep)}: {seconds(start)} - {seconds(end)}', flush=True)
             cmd = ['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-ss',seconds(start),'-i',str(args.video),'-t',seconds(end-start),'-map','0:v:0']
@@ -141,16 +151,27 @@ def main():
             cmd += encoder + ['-pix_fmt','yuv420p']
             if audio:
                 cmd += ['-c:a','aac','-b:a','192k']
-            subprocess.run(cmd+[str(tmp/f'{i:04d}.mp4')],check=True)
+            path = tmp / f'{i:04d}.mp4'
+            subprocess.run(cmd+[str(path)],check=True)
+            streams = json.loads(subprocess.check_output([
+                'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                '-show_streams', '-of', 'json', str(path)
+            ]))['streams']
+            if not streams:
+                print(f'Skipping segment {i+1}: no video frames were encoded in this interval.', flush=True)
+                continue
+            paths.append(path)
+        if not paths:
+            raise ValueError('Retained intervals contain no encodable video frames')
         manifest = tmp/'segments.txt'
-        manifest.write_text(''.join(f"file '{i:04d}.mp4'\n" for i in range(len(keep))))
+        manifest.write_text(''.join(f"file '{path.name}'\n" for path in paths))
         final = tmp/'final.mp4'
-        if crossfade and len(keep) > 1:
+        if crossfade and len(paths) > 1:
             video_stream = next(s for s in probe['streams'] if s['codec_type'] == 'video')
             fps = video_stream.get('avg_frame_rate', '0/0')
             if fps in ('0/0', '0/1'):
                 fps = video_stream['r_frame_rate']
-            crossfade_join(tmp, keep, audio, encoder, fps, final)
+            crossfade_join(paths, audio, encoder, fps, final)
         else:
             subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-f','concat','-safe','0','-i',str(manifest),'-c','copy','-movflags','+faststart',str(final)],check=True)
         if output.exists():
