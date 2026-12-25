@@ -60,17 +60,22 @@ def prompt_crossfade():
 def crossfade_join(paths, audio, encoder, fps, final):
     # Use actual encoded video durations to align transitions to frames.
     durations = []
+    has_audio = []
     cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_complex_threads', '1']
     for path in paths:
         path = str(path)
         cmd += ['-i', path]
-        info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_streams', '-of', 'json', path]))['streams'][0]
+        streams = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', path]))['streams']
+        info = next(s for s in streams if s['codec_type'] == 'video')
         durations.append(float(info['duration']))
+        has_audio.append(any(s['codec_type'] == 'audio' for s in streams))
     filters = []
     for i, duration in enumerate(durations):
         filters.append(f'[{i}:v:0]fps={fps},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[v{i}]')
         if audio:
-            filters.append(f'[{i}:a:0]aresample=48000,apad,atrim=duration={duration:.6f},asetpts=PTS-STARTPTS[a{i}]')
+            # Very short intervals can encode a video frame but no audio packets.
+            source = f'[{i}:a:0]aresample=48000,apad' if has_audio[i] else 'anullsrc=r=48000:cl=stereo'
+            filters.append(f'{source},atrim=duration={duration:.6f},asetpts=PTS-STARTPTS[a{i}]')
     v, a = 'v0', 'a0'
     elapsed = durations[0]
     for i in range(1, len(paths)):
